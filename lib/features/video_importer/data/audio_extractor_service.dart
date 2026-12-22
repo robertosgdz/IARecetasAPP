@@ -7,6 +7,20 @@ import 'package:path/path.dart' as p;
 import '../../../../core/errors/app_exceptions.dart';
 
 class AudioExtractorService {
+  /// Borra un archivo solo si está en la carpeta temporal de la app,
+  /// para no tocar nunca un vídeo original del usuario.
+  static Future<void> deleteTempFile(File? file) async {
+    if (file == null) return;
+    try {
+      final tempDir = await getTemporaryDirectory();
+      if (p.isWithin(tempDir.path, file.path) && await file.exists()) {
+        await file.delete();
+      }
+    } catch (e) {
+      debugPrint('Error eliminando archivo temporal: $e');
+    }
+  }
+
   Future<File> extractAudio(File videoFile) async {
     final tempDir = await getTemporaryDirectory();
     final timestamp = DateTime.now().millisecondsSinceEpoch;
@@ -36,6 +50,7 @@ class AudioExtractorService {
       }
       throw const AudioExtractionException('El archivo de audio extraído no se pudo encontrar en el disco.');
     } else {
+      await deleteTempFile(File(outputPath)); // Puede quedar un audio a medias
       final logs = await session.getAllLogsAsString();
       throw AudioExtractionException('Error al procesar el vídeo con FFmpeg: $logs');
     }

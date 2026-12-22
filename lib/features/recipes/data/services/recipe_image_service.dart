@@ -1,8 +1,11 @@
 import 'dart:io';
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+
+import '../database/app_database.dart';
 
 class RecipeImageService {
   static final ImagePicker _picker = ImagePicker();
@@ -39,6 +42,26 @@ class RecipeImageService {
       debugPrint('Error seleccionando/guardando foto del plato: $e');
       return null;
     }
+  }
+
+  /// Elimina la receta y, después, su foto local.
+  static Future<void> deleteRecipeWithPhoto(AppDatabase db, String recipeId) async {
+    final oldPath = await db.getRecipeImageUrl(recipeId);
+    await db.deleteRecipe(recipeId);
+    await _deleteIfUnused(db, oldPath);
+  }
+
+  /// Cambia (o quita, con null) la foto de una receta y borra la anterior.
+  static Future<void> replaceRecipePhoto(AppDatabase db, String recipeId, String? newPath) async {
+    final oldPath = await db.getRecipeImageUrl(recipeId);
+    await db.updateRecipeAtomic(recipeId: recipeId, newImageUrl: Value(newPath));
+    if (oldPath != newPath) await _deleteIfUnused(db, oldPath);
+  }
+
+  // Varias recetas de un mismo vídeo pueden compartir imagen
+  static Future<void> _deleteIfUnused(AppDatabase db, String? path) async {
+    if (path == null || await db.isImageUsed(path)) return;
+    await deletePhotoFile(path);
   }
 
   /// Elimina una foto física local si el usuario decide quitarla

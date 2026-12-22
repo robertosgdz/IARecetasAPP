@@ -9,6 +9,10 @@ class NetworkException extends AppException {
   const NetworkException([super.message = 'Sin conexión a internet. Revisa tu red.']);
 }
 
+class MediaAccessException extends AppException {
+  const MediaAccessException([super.message = 'No se pudo abrir la galería. Revisa los permisos de la app en los ajustes.']);
+}
+
 class AudioExtractionException extends AppException {
   const AudioExtractionException([super.message = 'El vídeo no contiene pista de audio válida o está dañado.']);
 }

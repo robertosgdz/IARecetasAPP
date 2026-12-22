@@ -342,6 +342,22 @@ class AppDatabase extends _$AppDatabase {
     return (delete(recipeNotesTable)..where((t) => t.id.equals(recipeId))).go();
   }
 
+  // Imagen actual de una receta (null si no tiene o si la receta no existe)
+  Future<String?> getRecipeImageUrl(String recipeId) async {
+    final recipe = await (select(recipeNotesTable)..where((t) => t.id.equals(recipeId)))
+        .getSingleOrNull();
+    return recipe?.imageUrl;
+  }
+
+  // Indica si alguna receta sigue usando esa imagen
+  Future<bool> isImageUsed(String imageUrl) async {
+    final rows = await (select(recipeNotesTable)
+          ..where((t) => t.imageUrl.equals(imageUrl))
+          ..limit(1))
+        .get();
+    return rows.isNotEmpty;
+  }
+
   // Permite añadir un producto manual a la lista de la compra
   Future<int> addShoppingItem(String recipeId, String name) {
     return into(shoppingItemsTable).insert(

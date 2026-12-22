@@ -1,5 +1,8 @@
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
+
+import '../../../core/errors/app_exceptions.dart';
 
 class VideoPickerService {
   final ImagePicker _picker = ImagePicker();
@@ -17,7 +20,8 @@ class VideoPickerService {
       return File(pickedFile.path);
     } catch (e) {
       // Manejo de errores si el usuario denegó permisos
-      throw Exception('Error al acceder al vídeo: $e');
+      debugPrint('Error al acceder al vídeo: $e');
+      throw const MediaAccessException();
     }
   }
 }

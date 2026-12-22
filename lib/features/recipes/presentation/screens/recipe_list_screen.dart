@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,6 +10,7 @@ import '../../../video_importer/data/gemini_recipe_service.dart';
 import '../../../video_importer/data/video_picker_service.dart';
 import '../../data/database/app_database.dart';
 import '../../data/models/recipe_dto.dart';
+import '../../data/services/recipe_image_service.dart';
 import '../providers/recipe_providers.dart';
 import '../widgets/collection_dialogs.dart';
 import '../widgets/recipe_thumbnail.dart';
@@ -160,16 +163,23 @@ class _RecipeListScreenState extends ConsumerState<RecipeListScreen> {
     final extractor = AudioExtractorService();
     final gemini = GeminiRecipeService();
 
-    final videoFile = await picker.pickVideoFromGallery();
-    if (videoFile == null) return;
+    File? videoFile;
+    File? audioFile;
 
     setState(() {
       _isProcessing = true;
-      _statusMessage = 'Extrayendo audio...';
+      _statusMessage = 'Seleccionando vídeo...';
     });
 
     try {
-      final audioFile = await extractor.extractAudio(videoFile);
+      videoFile = await picker.pickVideoFromGallery();
+      if (videoFile == null) return;
+
+      if (mounted) {
+        setState(() => _statusMessage = 'Extrayendo audio...');
+      }
+
+      audioFile = await extractor.extractAudio(videoFile);
 
       if (mounted) {
         setState(() => _statusMessage = 'Analizando con IA...');
@@ -214,6 +224,9 @@ class _RecipeListScreenState extends ConsumerState<RecipeListScreen> {
         );
       }
     } finally {
+      // El audio y la copia temporal del vídeo ya no hacen falta
+      await AudioExtractorService.deleteTempFile(audioFile);
+      await AudioExtractorService.deleteTempFile(videoFile);
       if (mounted) {
         setState(() {
           _isProcessing = false;
@@ -800,7 +813,8 @@ class _RecipeListScreenState extends ConsumerState<RecipeListScreen> {
                             );
                           },
                           onDismissed: (_) {
-                            ref.read(databaseProvider).deleteRecipe(recipe.id);
+                            RecipeImageService.deleteRecipeWithPhoto(
+                              ref.read(databaseProvider), recipe.id);
                           },
                           child: Card(
                             margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -896,7 +910,8 @@ class _RecipeListScreenState extends ConsumerState<RecipeListScreen> {
                                       ),
                                     );
                                     if (confirmed == true) {
-                                      ref.read(databaseProvider).deleteRecipe(recipe.id);
+                                      RecipeImageService.deleteRecipeWithPhoto(
+                              ref.read(databaseProvider), recipe.id);
                                     }
                                   }
                                 },

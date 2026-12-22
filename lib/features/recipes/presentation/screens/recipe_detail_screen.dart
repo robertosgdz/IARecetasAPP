@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
@@ -75,7 +74,7 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen> {
 
     if (confirmed == true && mounted) {
       final db = ref.read(databaseProvider);
-      await db.deleteRecipe(widget.recipe.id);
+      await RecipeImageService.deleteRecipeWithPhoto(db, widget.recipe.id);
       if (mounted) {
         Navigator.pop(context); // Vuelve a la lista principal
       }
@@ -216,6 +215,7 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen> {
 
   // Despliega el menú inferior para cambiar o hacer foto del plato
   Future<void> _showChangePhotoSheet(RecipeNotesTableData currentRecipe) async {
+    final db = ref.read(databaseProvider);
     showModalBottomSheet(
       context: context,
       showDragHandle: true,
@@ -253,11 +253,8 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen> {
                       recipeId: currentRecipe.id,
                       source: ImageSource.camera,
                     );
-                    if (newPath != null && mounted) {
-                      await ref.read(databaseProvider).updateRecipeAtomic(
-                            recipeId: currentRecipe.id,
-                            newImageUrl: Value(newPath),
-                          );
+                    if (newPath != null) {
+                      await RecipeImageService.replaceRecipePhoto(db, currentRecipe.id, newPath);
                     }
                   },
                 ),
@@ -278,11 +275,8 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen> {
                       recipeId: currentRecipe.id,
                       source: ImageSource.gallery,
                     );
-                    if (newPath != null && mounted) {
-                      await ref.read(databaseProvider).updateRecipeAtomic(
-                            recipeId: currentRecipe.id,
-                            newImageUrl: Value(newPath),
-                          );
+                    if (newPath != null) {
+                      await RecipeImageService.replaceRecipePhoto(db, currentRecipe.id, newPath);
                     }
                   },
                 ),
@@ -302,13 +296,7 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen> {
                     subtitle: const Text('Volver a la portada estilizada con icono'),
                     onTap: () async {
                       Navigator.pop(ctx);
-                      await RecipeImageService.deletePhotoFile(currentRecipe.imageUrl);
-                      if (mounted) {
-                        await ref.read(databaseProvider).updateRecipeAtomic(
-                              recipeId: currentRecipe.id,
-                              newImageUrl: const Value(null),
-                            );
-                      }
+                      await RecipeImageService.replaceRecipePhoto(db, currentRecipe.id, null);
                     },
                   ),
                 ],
