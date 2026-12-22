@@ -1,65 +1,23 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../../data/database/app_database.dart';
-
-class CookingStepTimer {
-  final int totalSeconds;
-  final String label;
-  int remainingSeconds;
-  bool isRunning;
-  Timer? _timer;
-
-  CookingStepTimer({
-    required this.totalSeconds,
-    required this.label,
-  })  : remainingSeconds = totalSeconds,
-        isRunning = false;
-
-  void start(VoidCallback onTick, VoidCallback onFinished) {
-    if (isRunning) return;
-    isRunning = true;
-    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (remainingSeconds > 0) {
-        remainingSeconds--;
-        onTick();
-      } else {
-        stop();
-        onFinished();
-      }
-    });
-    onTick();
-  }
-
-  void pause(VoidCallback onTick) {
-    stop();
-    onTick();
-  }
-
-  void reset(VoidCallback onTick) {
-    stop();
-    remainingSeconds = totalSeconds;
-    onTick();
-  }
-
-  void stop() {
-    _timer?.cancel();
-    _timer = null;
-    isRunning = false;
-  }
-}
+import '../../data/services/timer_alarm_service.dart';
+import '../../domain/cooking_step_timer.dart';
 
 class CookingModeScreen extends StatefulWidget {
   final RecipeNotesTableData recipe;
   final List<String> steps;
   final List<IngredientsTableData> ingredients;
+  final TimerAlarmService? alarmService;
 
   const CookingModeScreen({
     super.key,
     required this.recipe,
     required this.steps,
     required this.ingredients,
+    this.alarmService,
   });
 
   @override
@@ -68,6 +26,7 @@ class CookingModeScreen extends StatefulWidget {
 
 class _CookingModeScreenState extends State<CookingModeScreen> {
   late final PageController _pageController;
+  late final TimerAlarmService _alarms;
   int _currentStepIndex = 0;
 
   // Mapa de temporizadores por cada paso: pasoIndex -> lista de CookingStepTimer
@@ -77,6 +36,7 @@ class _CookingModeScreenState extends State<CookingModeScreen> {
   void initState() {
     super.initState();
     _pageController = PageController();
+    _alarms = widget.alarmService ?? TimerAlarmService.instance;
 
     // Mantener la pantalla encendida para cocinar sin interrupciones
     try {
@@ -94,6 +54,7 @@ class _CookingModeScreenState extends State<CookingModeScreen> {
     for (final timers in _stepTimers.values) {
       for (final t in timers) {
         t.stop();
+        _alarms.cancel(t.id);
       }
     }
 
@@ -108,43 +69,30 @@ class _CookingModeScreenState extends State<CookingModeScreen> {
 
   /// Analiza el texto de cada paso con regex para detectar duraciones
   void _initializeTimers() {
-    final regex = RegExp(
-      r'(\d+)\s*(minutos?|mins?|segundos?|segs?|horas?|hrs?)',
-      caseSensitive: false,
-    );
-
+    var nextId = 1;
     for (int i = 0; i < widget.steps.length; i++) {
-      final stepText = widget.steps[i];
-      final matches = regex.allMatches(stepText);
-      final timers = <CookingStepTimer>[];
-
-      for (final m in matches) {
-        final amount = int.tryParse(m.group(1) ?? '') ?? 0;
-        final unit = (m.group(2) ?? '').toLowerCase();
-
-        int seconds = 0;
-        if (unit.startsWith('seg')) {
-          seconds = amount;
-        } else if (unit.startsWith('hor') || unit.startsWith('hr')) {
-          seconds = amount * 3600;
-        } else {
-          seconds = amount * 60; // Minutos por defecto
-        }
-
-        if (seconds > 0) {
-          timers.add(
-            CookingStepTimer(
-              totalSeconds: seconds,
-              label: '${m.group(1)} ${m.group(2)}',
-            ),
-          );
-        }
-      }
-
+      final timers = [
+        for (final d in parseStepDurations(widget.steps[i]))
+          CookingStepTimer(id: nextId++, totalSeconds: d.seconds, label: d.label),
+      ];
       if (timers.isNotEmpty) {
         _stepTimers[i] = timers;
       }
     }
+  }
+
+  void _startTimer(CookingStepTimer timer, int stepIndex) {
+    timer.start(
+      () => setState(() {}),
+      () => _onTimerCompleted(timer, stepIndex),
+    );
+    // La alarma la lanza el sistema, así que suena aunque la app esté en segundo plano
+    _alarms.schedule(
+      id: timer.id,
+      after: Duration(seconds: timer.remainingSeconds),
+      title: '¡Tiempo cumplido!',
+      body: '${widget.recipe.title}: ${timer.label} (Paso ${stepIndex + 1})',
+    );
   }
 
   String _formatDuration(int totalSeconds) {
@@ -161,6 +109,7 @@ class _CookingModeScreenState extends State<CookingModeScreen> {
   /// Muestra una alerta emergente cuando un temporizador termina
   void _onTimerCompleted(CookingStepTimer timer, int stepIndex) {
     if (!mounted) return;
+    HapticFeedback.vibrate();
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -177,7 +126,7 @@ class _CookingModeScreenState extends State<CookingModeScreen> {
           ),
         ],
       ),
-    );
+    ).then((_) => _alarms.cancel(timer.id)); // Al cerrar el aviso deja de sonar
   }
 
   /// Despliega la lista de ingredientes para consultarla sin salir del paso
@@ -444,10 +393,7 @@ class _CookingModeScreenState extends State<CookingModeScreen> {
                                             icon: const Icon(Icons.play_arrow),
                                             tooltip: 'Iniciar',
                                             onPressed: () {
-                                              timer.start(
-                                                () => setState(() {}),
-                                                () => _onTimerCompleted(timer, index),
-                                              );
+                                              _startTimer(timer, index);
                                             },
                                           )
                                         else
@@ -459,6 +405,7 @@ class _CookingModeScreenState extends State<CookingModeScreen> {
                                             tooltip: 'Pausar',
                                             onPressed: () {
                                               timer.pause(() => setState(() {}));
+                                              _alarms.cancel(timer.id);
                                             },
                                           ),
                                         IconButton(
@@ -466,6 +413,7 @@ class _CookingModeScreenState extends State<CookingModeScreen> {
                                           tooltip: 'Reiniciar',
                                           onPressed: () {
                                             timer.reset(() => setState(() {}));
+                                            _alarms.cancel(timer.id);
                                           },
                                         ),
                                       ],
