@@ -6,6 +6,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../data/database/app_database.dart';
 import '../../data/services/recipe_image_service.dart';
+import '../../domain/recipe_text.dart';
 import '../providers/recipe_providers.dart';
 import '../widgets/collection_dialogs.dart';
 import '../widgets/recipe_thumbnail.dart';
@@ -107,6 +108,111 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen> {
     );
   }
 
+  /// Pide un texto. Devuelve null si se cancela.
+  Future<String?> _askText({
+    required String title,
+    required String action,
+    String initial = '',
+    String? hint,
+    bool multiline = false,
+    bool allowEmpty = false,
+  }) {
+    final controller = TextEditingController(text: initial);
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          minLines: multiline ? 3 : 1,
+          maxLines: multiline ? 8 : 1,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: InputDecoration(hintText: hint, border: const OutlineInputBorder()),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+          FilledButton(
+            onPressed: () {
+              final text = controller.text.trim();
+              if (text.isNotEmpty || allowEmpty) Navigator.pop(ctx, text);
+            },
+            child: Text(action),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showUndo(String message, Future<void> Function() undo) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          persist: false,
+          action: SnackBarAction(label: 'Deshacer', onPressed: undo),
+        ),
+      );
+  }
+
+  Future<void> _editPrepTime(String? current) async {
+    final db = ref.read(databaseProvider);
+    final text = await _askText(
+      title: 'Tiempo de preparación',
+      action: 'Guardar',
+      initial: current ?? '',
+      hint: 'Ej: 30 minutos',
+      allowEmpty: true,
+    );
+    if (text != null) {
+      await db.updateRecipeAtomic(recipeId: widget.recipe.id, newPrepTime: text);
+    }
+  }
+
+  Future<void> _addStep() async {
+    final db = ref.read(databaseProvider);
+    final text = await _askText(title: 'Nuevo paso', action: 'Añadir', multiline: true);
+    if (text != null) await db.editSteps(widget.recipe.id, (steps) => steps.add(text));
+  }
+
+  Future<void> _onStepAction(String action, int index, String current) async {
+    final db = ref.read(databaseProvider);
+    final id = widget.recipe.id;
+    switch (action) {
+      case 'edit':
+        final text = await _askText(
+          title: 'Editar paso ${index + 1}',
+          action: 'Guardar',
+          initial: current,
+          multiline: true,
+        );
+        if (text != null) await db.editSteps(id, (steps) => steps[index] = text);
+      case 'up':
+        await db.editSteps(id, (steps) => steps.insert(index - 1, steps.removeAt(index)));
+      case 'down':
+        await db.editSteps(id, (steps) => steps.insert(index + 1, steps.removeAt(index)));
+      case 'delete':
+        await db.editSteps(id, (steps) => steps.removeAt(index));
+        _showUndo('Paso eliminado', () {
+          return db.editSteps(id, (steps) => steps.insert(index.clamp(0, steps.length), current));
+        });
+    }
+  }
+
+  Future<void> _deleteIngredient(IngredientsTableData ing) async {
+    final db = ref.read(databaseProvider);
+    await db.deleteIngredient(ing.id);
+    _showUndo('"${ing.name}" eliminado', () => db.restoreIngredient(ing));
+  }
+
+  Future<void> _deleteShoppingItem(ShoppingItemsTableData item) async {
+    final db = ref.read(databaseProvider);
+    await db.deleteShoppingItem(item.id);
+    _showUndo('"${item.name}" eliminado', () => db.restoreShoppingItem(item));
+  }
+
   // Diálogo para editar un ingrediente existente
   void _showEditIngredientDialog(IngredientsTableData ing) {
     final nameController = TextEditingController(text: ing.name);
@@ -126,10 +232,13 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen> {
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
           FilledButton(
             onPressed: () {
+              final name = nameController.text.trim();
+              final quantity = qtyController.text.trim();
+              if (name.isEmpty) return;
               ref.read(databaseProvider).updateIngredient(
                     ing.id,
-                    nameController.text.trim(),
-                    qtyController.text.trim(),
+                    name,
+                    quantity.isEmpty ? 'Cantidad no especificada' : quantity,
                   );
               Navigator.pop(ctx);
             },
@@ -313,6 +422,7 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen> {
     final recipeAsync = ref.watch(recipeByIdProvider(widget.recipe.id));
     final currentRecipe = recipeAsync.value ?? widget.recipe;
     final List<dynamic> steps = jsonDecode(currentRecipe.stepsJson);
+    final prepTime = cleanPrepTime(currentRecipe.prepTime);
     final shoppingAsync = ref.watch(shoppingListProvider(widget.recipe.id));
     final ingredientsAsync = ref.watch(ingredientsProvider(widget.recipe.id));
     final collectionsAsync = ref.watch(collectionsProvider);
@@ -396,7 +506,7 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen> {
           children: [
             // Pestaña 1: Ingredientes detallados y Pasos
             ListView(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 96), // Hueco para el botón
               children: [
                 // Portada estilizada con gradiente + icono de plato, o foto personalizada del usuario
                 RecipeThumbnail(
@@ -416,15 +526,32 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen> {
                 // Cabecera: Tiempo estimado y Caja asignada
                 Row(
                   children: [
-                    if (currentRecipe.prepTime != null) ...[
-                      const Icon(Icons.timer_outlined, size: 20, color: Colors.grey),
-                      const SizedBox(width: 6),
-                      Text(
-                        currentRecipe.prepTime!,
-                        style: const TextStyle(fontWeight: FontWeight.w500),
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(16),
+                          onTap: () => _editPrepTime(prepTime),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.timer_outlined, size: 20, color: Colors.grey),
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  child: Text(
+                                    prepTime ?? '+ Añadir tiempo',
+                                    style: const TextStyle(fontWeight: FontWeight.w500),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
                       ),
-                      const Spacer(),
-                    ],
+                    ),
+                    const SizedBox(width: 8),
                     // Chip interactivo para la caja asignada
                     InkWell(
                       borderRadius: BorderRadius.circular(16),
@@ -504,9 +631,11 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text(
-                      'Ingredientes',
-                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                    const Expanded(
+                      child: Text(
+                        'Ingredientes',
+                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                      ),
                     ),
                     IconButton(
                       icon: const Icon(Icons.add_circle_outline),
@@ -525,17 +654,22 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen> {
                             contentPadding: EdgeInsets.zero,
                             leading: const Icon(Icons.circle, size: 8),
                             title: Text(ing.name),
+                            subtitle: Text(
+                              ing.quantity,
+                              style: const TextStyle(fontWeight: FontWeight.w600),
+                            ),
                             trailing: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Text(
-                                  ing.quantity,
-                                  style: const TextStyle(fontWeight: FontWeight.w600),
-                                ),
-                                const SizedBox(width: 8),
                                 IconButton(
-                                  icon: const Icon(Icons.edit, size: 16),
+                                  icon: const Icon(Icons.edit, size: 18),
+                                  tooltip: 'Editar ingrediente',
                                   onPressed: () => _showEditIngredientDialog(ing),
+                                ),
+                                IconButton(
+                                  icon: const Icon(Icons.delete_outline, size: 18),
+                                  tooltip: 'Eliminar ingrediente',
+                                  onPressed: () => _deleteIngredient(ing),
                                 ),
                               ],
                             ),
@@ -577,9 +711,21 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen> {
                   ),
                   const SizedBox(height: 20),
                 ],
-                const Text(
-                  'Guía de Preparación',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Guía de Preparación',
+                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.add_circle_outline),
+                      tooltip: 'Añadir paso',
+                      onPressed: _addStep,
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 8),
                 ...steps.asMap().entries.map(
@@ -602,6 +748,23 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen> {
                                 style: const TextStyle(fontSize: 15),
                               ),
                             ),
+                            PopupMenuButton<String>(
+                              icon: const Icon(Icons.more_vert, size: 20),
+                              tooltip: 'Opciones del paso ${entry.key + 1}',
+                              onSelected: (action) =>
+                                  _onStepAction(action, entry.key, entry.value.toString()),
+                              itemBuilder: (_) => [
+                                const PopupMenuItem(value: 'edit', child: Text('Editar')),
+                                if (entry.key > 0)
+                                  const PopupMenuItem(value: 'up', child: Text('Mover arriba')),
+                                if (entry.key < steps.length - 1)
+                                  const PopupMenuItem(value: 'down', child: Text('Mover abajo')),
+                                const PopupMenuItem(
+                                  value: 'delete',
+                                  child: Text('Eliminar', style: TextStyle(color: Colors.red)),
+                                ),
+                              ],
+                            ),
                           ],
                         ),
                       ),
@@ -618,11 +781,18 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen> {
                   );
                 }
                 return ListView.separated(
+                  padding: const EdgeInsets.only(bottom: 96),
                   itemCount: items.length,
                   separatorBuilder: (_, _) => const Divider(height: 1),
                   itemBuilder: (context, index) {
                     final item = items[index];
                     return CheckboxListTile(
+                      controlAffinity: ListTileControlAffinity.leading,
+                      secondary: IconButton(
+                        icon: const Icon(Icons.delete_outline, size: 20),
+                        tooltip: 'Eliminar artículo',
+                        onPressed: () => _deleteShoppingItem(item),
+                      ),
                       value: item.isBought,
                       title: Text(
                         item.name,

@@ -1,3 +1,5 @@
+import '../../domain/recipe_text.dart';
+
 class RecipeIngredientDto {
   final String name;
   final String quantity;
@@ -63,7 +65,7 @@ class RecipeDto {
       title: data['title'] as String? ??
           data['name'] as String? ??
           'Receta sin título',
-      prepTime: (data['prep_time'] ?? data['cook_time']) as String?,
+      prepTime: cleanPrepTime((data['prep_time'] ?? data['cook_time'])?.toString()),
       shoppingList: (data['shopping_list'] as List<dynamic>?)
               ?.map((e) => e.toString())
               .toList() ??

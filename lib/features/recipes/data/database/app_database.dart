@@ -342,6 +342,43 @@ class AppDatabase extends _$AppDatabase {
     return (delete(recipeNotesTable)..where((t) => t.id.equals(recipeId))).go();
   }
 
+  // Modifica los pasos partiendo siempre de los que hay guardados
+  Future<void> editSteps(String recipeId, void Function(List<String> steps) edit) {
+    return transaction(() async {
+      final recipe = await (select(recipeNotesTable)..where((t) => t.id.equals(recipeId)))
+          .getSingleOrNull();
+      if (recipe == null) return;
+      final steps = [
+        for (final step in jsonDecode(recipe.stepsJson) as List<dynamic>) step.toString(),
+      ];
+      edit(steps);
+      await updateRecipeAtomic(recipeId: recipeId, newSteps: steps);
+    });
+  }
+
+  Future<void> deleteIngredient(int id) =>
+      (delete(ingredientsTable)..where((t) => t.id.equals(id))).go();
+
+  Future<void> restoreIngredient(IngredientsTableData ingredient) =>
+      into(ingredientsTable).insert(ingredient);
+
+  Future<void> deleteShoppingItem(String id) =>
+      (delete(shoppingItemsTable)..where((t) => t.id.equals(id))).go();
+
+  Future<void> restoreShoppingItem(ShoppingItemsTableData item) =>
+      into(shoppingItemsTable).insert(item);
+
+  // Nombres de ingredientes de cada receta, para el buscador
+  Stream<Map<String, List<String>>> watchIngredientNames() {
+    return select(ingredientsTable).watch().map((rows) {
+      final names = <String, List<String>>{};
+      for (final row in rows) {
+        (names[row.recipeId] ??= []).add(row.name);
+      }
+      return names;
+    });
+  }
+
   // Imagen actual de una receta (null si no tiene o si la receta no existe)
   Future<String?> getRecipeImageUrl(String recipeId) async {
     final recipe = await (select(recipeNotesTable)..where((t) => t.id.equals(recipeId)))

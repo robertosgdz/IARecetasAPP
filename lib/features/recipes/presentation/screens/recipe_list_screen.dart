@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -11,6 +12,7 @@ import '../../../video_importer/data/video_picker_service.dart';
 import '../../data/database/app_database.dart';
 import '../../data/models/recipe_dto.dart';
 import '../../data/services/recipe_image_service.dart';
+import '../../domain/recipe_text.dart';
 import '../providers/recipe_providers.dart';
 import '../widgets/collection_dialogs.dart';
 import '../widgets/recipe_thumbnail.dart';
@@ -26,6 +28,38 @@ class RecipeListScreen extends ConsumerStatefulWidget {
 class _RecipeListScreenState extends ConsumerState<RecipeListScreen> {
   bool _isProcessing = false;
   String _statusMessage = '';
+  bool _isSearching = false;
+  bool _isFabExtended = true;
+  final _searchController = TextEditingController();
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  void _setQuery(String query) {
+    setState(() {}); // Actualiza el botón de borrar
+    ref.read(searchQueryProvider.notifier).set(query);
+  }
+
+  void _closeSearch() {
+    _searchController.clear();
+    _isSearching = false;
+    _setQuery('');
+  }
+
+  // Al bajar por la lista el botón se encoge para no tapar recetas
+  bool _onScroll(UserScrollNotification notification) {
+    if (notification.metrics.axis != Axis.vertical) return false;
+    final extended = switch (notification.direction) {
+      ScrollDirection.reverse => false,
+      ScrollDirection.forward => true,
+      ScrollDirection.idle => _isFabExtended,
+    };
+    if (extended != _isFabExtended) setState(() => _isFabExtended = extended);
+    return false;
+  }
 
   /// Abre el menú inferior para elegir el origen del vídeo (Galería o YouTube)
   void _showSourceSelectionSheet() {
@@ -641,13 +675,55 @@ class _RecipeListScreenState extends ConsumerState<RecipeListScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final recipesAsync = ref.watch(filteredRecipesProvider);
+    final recipesAsync = ref.watch(visibleRecipesProvider);
+    final searchQuery = ref.watch(searchQueryProvider).trim();
     final collectionsAsync = ref.watch(collectionsProvider);
     final selectedCollectionId = ref.watch(selectedCollectionIdProvider);
 
-    return Scaffold(
+    return PopScope(
+      // El botón atrás cierra primero el buscador
+      canPop: !_isSearching,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _closeSearch();
+      },
+      child: Scaffold(
       appBar: AppBar(
-        title: const Text('Mis Recetas'),
+        leading: _isSearching
+            ? IconButton(
+                icon: const Icon(Icons.arrow_back),
+                tooltip: 'Cerrar búsqueda',
+                onPressed: _closeSearch,
+              )
+            : null,
+        title: _isSearching
+            ? TextField(
+                controller: _searchController,
+                autofocus: true,
+                textInputAction: TextInputAction.search,
+                decoration: const InputDecoration(
+                  hintText: 'Receta o ingrediente...',
+                  border: InputBorder.none,
+                ),
+                onChanged: _setQuery,
+              )
+            : const Text('Mis Recetas'),
+        actions: [
+          if (!_isSearching)
+            IconButton(
+              icon: const Icon(Icons.search),
+              tooltip: 'Buscar',
+              onPressed: () => setState(() => _isSearching = true),
+            )
+          else if (_searchController.text.isNotEmpty)
+            IconButton(
+              icon: const Icon(Icons.close),
+              tooltip: 'Borrar búsqueda',
+              onPressed: () {
+                _searchController.clear();
+                _setQuery('');
+              },
+            ),
+        ],
       ),
       body: Column(
         children: [
@@ -733,6 +809,34 @@ class _RecipeListScreenState extends ConsumerState<RecipeListScreen> {
                 child: recipesAsync.when(
                   data: (recipes) {
                     final collections = collectionsAsync.value ?? [];
+                    if (recipes.isEmpty && searchQuery.isNotEmpty) {
+                      return Center(
+                        child: SingleChildScrollView(
+                          padding: const EdgeInsets.all(24),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.search_off, size: 48, color: Colors.grey.shade400),
+                              const SizedBox(height: 12),
+                              Text(
+                                'No hay recetas con "$searchQuery"',
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                              ),
+                              if (selectedCollectionId != null) ...[
+                                const SizedBox(height: 16),
+                                OutlinedButton(
+                                  onPressed: () {
+                                    ref.read(selectedCollectionIdProvider.notifier).select(null);
+                                  },
+                                  child: const Text('Buscar en todas las cajas'),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      );
+                    }
                     if (recipes.isEmpty) {
                       if (selectedCollectionId != null) {
                         final currentName = collections
@@ -775,7 +879,11 @@ class _RecipeListScreenState extends ConsumerState<RecipeListScreen> {
                       );
                     }
 
-                    return ListView.builder(
+                    return NotificationListener<UserScrollNotification>(
+                      onNotification: _onScroll,
+                      child: ListView.builder(
+                      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                      padding: const EdgeInsets.only(bottom: 96), // Hueco para el botón
                       itemCount: recipes.length,
                       itemBuilder: (context, index) {
                         final recipe = recipes[index];
@@ -835,7 +943,7 @@ class _RecipeListScreenState extends ConsumerState<RecipeListScreen> {
                               subtitle: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(recipe.prepTime ?? 'Tiempo no especificado'),
+                                  Text(cleanPrepTime(recipe.prepTime) ?? unspecifiedTime),
                                   if (assignedCol != null) ...[
                                     const SizedBox(height: 4),
                                     Container(
@@ -950,6 +1058,7 @@ class _RecipeListScreenState extends ConsumerState<RecipeListScreen> {
                           ),
                         );
                       },
+                      ),
                     );
                   },
                   loading: () => const Center(child: CircularProgressIndicator()),
@@ -959,6 +1068,8 @@ class _RecipeListScreenState extends ConsumerState<RecipeListScreen> {
             ],
           ),
       floatingActionButton: FloatingActionButton.extended(
+        isExtended: _isFabExtended || _isProcessing,
+        tooltip: 'Generar receta con IA',
         onPressed: _isProcessing ? null : _showSourceSelectionSheet,
         icon: _isProcessing
             ? const SizedBox(
@@ -968,6 +1079,7 @@ class _RecipeListScreenState extends ConsumerState<RecipeListScreen> {
               )
             : const Icon(Icons.auto_awesome),
         label: Text(_isProcessing ? _statusMessage : 'Generar Receta con IA'),
+      ),
       ),
     );
   }

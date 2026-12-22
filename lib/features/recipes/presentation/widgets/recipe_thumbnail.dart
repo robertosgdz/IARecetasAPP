@@ -36,12 +36,30 @@ String detectFoodEmoji(String? title) {
       lower.contains('espagueti') ||
       lower.contains('spaghetti') ||
       lower.contains('macarron') ||
+      lower.contains('macarrón') ||
+      lower.contains('fettuc') ||
+      lower.contains('fetuc') ||
+      lower.contains('tagliatel') ||
+      lower.contains('tallarin') ||
+      lower.contains('tallarín') ||
+      lower.contains('linguin') ||
+      lower.contains('ravioli') ||
+      lower.contains('canelon') ||
+      lower.contains('canelón') ||
+      lower.contains('noodle') ||
+      lower.contains('ñoqui') ||
+      lower.contains('gnocchi') ||
+      lower.contains('carbonara') ||
       lower.contains('lasaña') ||
       lower.contains('lasagna') ||
       lower.contains('boloñesa')) {
     return '🍝';
   }
-  if (lower.contains('ensalada') || lower.contains('vegetal') || lower.contains('verde')) return '🥗';
+  if (lower.contains('ensalada') ||
+      lower.contains('vegetal') ||
+      (lower.contains('verde') && !lower.contains('curry'))) {
+    return '🥗';
+  }
   if (lower.contains('sopa') || lower.contains('caldo') || lower.contains('crema') || lower.contains('ramen')) return '🥣';
   if (lower.contains('huevo') ||
       lower.contains('tortilla') ||
