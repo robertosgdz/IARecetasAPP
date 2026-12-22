@@ -1,6 +1,15 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 
+// "té" y "pan" se buscan como palabras completas: dentro de otras palabras
+// darían falsos positivos ("tomate", "lentejas", "panceta"...).
+// "te" sin tilde solo cuenta si le sigue algo propio de la infusión.
+final _teaRegex = RegExp(
+  r'(?<!\p{L})(?:tés?(?!\p{L})|te\s+(?:verde|negro|rojo|blanco|helado|matcha|chai)(?!\p{L}))',
+  unicode: true,
+);
+final _breadRegex = RegExp(r'(?<!\p{L})(?:pan|panes|panecillos?)(?!\p{L})', unicode: true);
+
 String detectFoodEmoji(String? title) {
   if (title == null || title.trim().isEmpty) return '🍽️';
   final lower = title.toLowerCase();
@@ -53,7 +62,7 @@ String detectFoodEmoji(String? title) {
     return '🍰';
   }
   if (lower.contains('helado') || lower.contains('batido') || lower.contains('smoothie')) return '🍧';
-  if (lower.contains('cafe') || lower.contains('café') || lower.contains('te') || lower.contains('té')) return '☕';
+  if (lower.contains('cafe') || lower.contains('café') || _teaRegex.hasMatch(lower)) return '☕';
 
   // 2. Proteínas e ingredientes clave
   if (lower.contains('pescado') ||
@@ -78,7 +87,7 @@ String detectFoodEmoji(String? title) {
       lower.contains('guiso')) {
     return '🥩';
   }
-  if (lower.contains('pan')) return '🥪';
+  if (_breadRegex.hasMatch(lower)) return '🥪';
 
   return '🍽️';
 }
