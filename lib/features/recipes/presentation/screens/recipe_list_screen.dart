@@ -14,9 +14,11 @@ import '../../data/models/recipe_dto.dart';
 import '../../data/services/recipe_image_service.dart';
 import '../../domain/recipe_text.dart';
 import '../providers/recipe_providers.dart';
+import '../widgets/collapsible_fab.dart';
 import '../widgets/collection_dialogs.dart';
 import '../widgets/recipe_thumbnail.dart';
 import 'recipe_detail_screen.dart';
+import 'recipe_form_screen.dart';
 
 class RecipeListScreen extends ConsumerStatefulWidget {
   const RecipeListScreen({super.key});
@@ -61,24 +63,44 @@ class _RecipeListScreenState extends ConsumerState<RecipeListScreen> {
     return false;
   }
 
-  /// Abre el menú inferior para elegir el origen del vídeo (Galería o YouTube)
+  /// Abre el formulario manual y, al guardar, muestra la receta creada
+  Future<void> _openRecipeForm() async {
+    final id = await Navigator.push<String>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => RecipeFormScreen(
+          initialCollectionId: ref.read(selectedCollectionIdProvider),
+        ),
+      ),
+    );
+    if (id == null || !mounted) return;
+    final recipe = await ref.read(databaseProvider).getRecipeById(id);
+    if (recipe == null || !mounted) return;
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => RecipeDetailScreen(recipe: recipe)),
+    );
+  }
+
+  /// Abre el menú inferior para elegir cómo añadir la receta (vídeo, YouTube o a mano)
   void _showSourceSelectionSheet() {
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       showDragHandle: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (ctx) {
         return SafeArea(
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.only(bottom: 16, left: 16, right: 16),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 const Text(
-                  '¿De dónde quieres extraer la receta?',
+                  '¿Cómo quieres añadir la receta?',
                   style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                   textAlign: TextAlign.center,
                 ),
@@ -93,7 +115,7 @@ class _RecipeListScreenState extends ConsumerState<RecipeListScreen> {
                     child: const Icon(Icons.video_library, color: Colors.deepOrange),
                   ),
                   title: const Text('Vídeo corto descargado', style: TextStyle(fontWeight: FontWeight.w600)),
-                  subtitle: const Text('Reels, TikToks o clips guardados en tu móvil'),
+                  subtitle: const Text('La IA la extrae de Reels, TikToks o clips guardados'),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () {
                     Navigator.pop(ctx);
@@ -111,11 +133,29 @@ class _RecipeListScreenState extends ConsumerState<RecipeListScreen> {
                     child: const Icon(Icons.play_circle_fill, color: Colors.red),
                   ),
                   title: const Text('Enlace de YouTube', style: TextStyle(fontWeight: FontWeight.w600)),
-                  subtitle: const Text('Vídeos largos o Shorts pegando su URL'),
+                  subtitle: const Text('La IA la extrae de vídeos o Shorts con su enlace'),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () {
                     Navigator.pop(ctx);
                     _showYouTubeUrlDialog();
+                  },
+                ),
+                const Divider(),
+                ListTile(
+                  leading: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: Colors.blue.shade50,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(Icons.edit_note, color: Colors.blue),
+                  ),
+                  title: const Text('Escribirla yo', style: TextStyle(fontWeight: FontWeight.w600)),
+                  subtitle: const Text('Rellena un formulario con tu propia receta'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _openRecipeForm();
                   },
                 ),
               ],
@@ -857,7 +897,7 @@ class _RecipeListScreenState extends ConsumerState<RecipeListScreen> {
                               ),
                               const SizedBox(height: 8),
                               const Text(
-                                'Puedes asignar recetas existentes o generar nuevas con IA.',
+                                'Puedes asignar recetas existentes o crear nuevas.',
                                 style: TextStyle(color: Colors.grey, fontSize: 13),
                               ),
                               const SizedBox(height: 16),
@@ -873,7 +913,7 @@ class _RecipeListScreenState extends ConsumerState<RecipeListScreen> {
                       }
                       return const Center(
                         child: Text(
-                          'No tienes recetas guardadas aún.\nPulsa el botón para procesar un vídeo.',
+                          'No tienes recetas guardadas aún.\nPulsa el botón para añadir la primera.',
                           textAlign: TextAlign.center,
                         ),
                       );
@@ -1067,9 +1107,9 @@ class _RecipeListScreenState extends ConsumerState<RecipeListScreen> {
               ),
             ],
           ),
-      floatingActionButton: FloatingActionButton.extended(
-        isExtended: _isFabExtended || _isProcessing,
-        tooltip: 'Generar receta con IA',
+      floatingActionButton: CollapsibleFab(
+        extended: _isFabExtended || _isProcessing,
+        tooltip: 'Nueva receta',
         onPressed: _isProcessing ? null : _showSourceSelectionSheet,
         icon: _isProcessing
             ? const SizedBox(
@@ -1077,8 +1117,8 @@ class _RecipeListScreenState extends ConsumerState<RecipeListScreen> {
                 height: 18,
                 child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
               )
-            : const Icon(Icons.auto_awesome),
-        label: Text(_isProcessing ? _statusMessage : 'Generar Receta con IA'),
+            : const Icon(Icons.add),
+        label: _isProcessing ? _statusMessage : 'Nueva receta',
       ),
       ),
     );

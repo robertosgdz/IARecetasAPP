@@ -345,8 +345,7 @@ class AppDatabase extends _$AppDatabase {
   // Modifica los pasos partiendo siempre de los que hay guardados
   Future<void> editSteps(String recipeId, void Function(List<String> steps) edit) {
     return transaction(() async {
-      final recipe = await (select(recipeNotesTable)..where((t) => t.id.equals(recipeId)))
-          .getSingleOrNull();
+      final recipe = await getRecipeById(recipeId);
       if (recipe == null) return;
       final steps = [
         for (final step in jsonDecode(recipe.stepsJson) as List<dynamic>) step.toString(),
@@ -380,10 +379,11 @@ class AppDatabase extends _$AppDatabase {
   }
 
   // Imagen actual de una receta (null si no tiene o si la receta no existe)
-  Future<String?> getRecipeImageUrl(String recipeId) async {
-    final recipe = await (select(recipeNotesTable)..where((t) => t.id.equals(recipeId)))
-        .getSingleOrNull();
-    return recipe?.imageUrl;
+  Future<String?> getRecipeImageUrl(String recipeId) async =>
+      (await getRecipeById(recipeId))?.imageUrl;
+
+  Future<RecipeNotesTableData?> getRecipeById(String recipeId) {
+    return (select(recipeNotesTable)..where((t) => t.id.equals(recipeId))).getSingleOrNull();
   }
 
   // Indica si alguna receta sigue usando esa imagen
